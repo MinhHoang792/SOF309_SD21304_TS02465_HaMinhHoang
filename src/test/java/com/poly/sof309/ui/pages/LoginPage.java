@@ -1,40 +1,56 @@
+
 package com.poly.sof309.ui.pages;
+
+import java.time.Duration;
 
 import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.WebDriverWait;
 
-/**
- * =========================================================================
- * [Y4] MẪU PAGE OBJECT MODEL (POM) CHO TRANG ĐĂNG NHẬP
- * Class này chỉ quản lý các phần tử (Locator) và hành động trên trang Web.
- * =========================================================================
- */
 public class LoginPage {
-    private WebDriver driver;
 
-    // 1. Định nghĩa các Locator trên trang đăng nhập của web cá nhân
-    private By txtUsername = By.id("username");
-    private By txtPassword = By.id("password");
-    private By btnLogin = By.xpath("//button[@type='submit']");
-    private By lblErrorMessage = By.id("error-message");
+    private final WebDriver driver;
+    private final WebDriverWait wait;
+
+    private final By txtUsername =
+            By.name("ten_dang_nhap");
+
+    private final By txtPassword =
+            By.name("mat_khau");
+
+    private final By btnLogin =
+            By.cssSelector("button[type='submit']");
+
+    private final By lblErrorMessage =
+            By.cssSelector(".thong-bao-loi");
+
+    private final By lblTitle =
+            By.cssSelector(".tieu-de-dang-nhap");
 
     public LoginPage(WebDriver driver) {
         this.driver = driver;
+        this.wait = new WebDriverWait(
+                driver, Duration.ofSeconds(10)
+        );
     }
 
-    // 2. Các hành động nghiệp vụ
     public void enterUsername(String username) {
-        driver.findElement(txtUsername).clear();
-        driver.findElement(txtUsername).sendKeys(username);
+        wait.until(
+            ExpectedConditions.visibilityOfElementLocated(txtUsername)
+        ).sendKeys(username);
     }
 
     public void enterPassword(String password) {
-        driver.findElement(txtPassword).clear();
-        driver.findElement(txtPassword).sendKeys(password);
+        wait.until(
+            ExpectedConditions.visibilityOfElementLocated(txtPassword)
+        ).sendKeys(password);
     }
 
     public void clickLogin() {
-        driver.findElement(btnLogin).click();
+        wait.until(
+            ExpectedConditions.elementToBeClickable(btnLogin)
+        ).click();
     }
 
     public void login(String username, String password) {
@@ -44,7 +60,14 @@ public class LoginPage {
     }
 
     public String getErrorMessage() {
-        return driver.findElement(lblErrorMessage).getText();
+        return wait.until(
+            ExpectedConditions.visibilityOfElementLocated(lblErrorMessage)
+        ).getText().trim();
+    }
+
+    public String getTitle() {
+        return wait.until(
+            ExpectedConditions.visibilityOfElementLocated(lblTitle)
+        ).getText().trim();
     }
 }
-

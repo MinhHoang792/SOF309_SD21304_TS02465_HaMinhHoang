@@ -1,54 +1,83 @@
+
 package com.poly.sof309.ui.tests;
 
 import com.poly.sof309.ui.pages.LoginPage;
-import org.junit.jupiter.api.*;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
-import java.time.Duration;
 
-/**
- * =========================================================================
- * [Y4] KỊCH BẢN CHẠY SELENIUM TEST TRÊN TRÌNH DUYỆT THỰC TẾ
- * Hỗ trợ cả chế độ có giao diện (Local) và chế độ Headless (GitHub Actions).
- * =========================================================================
- */
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 public class LoginTest {
+
     private WebDriver driver;
     private LoginPage loginPage;
-    private final String BASE_URL = "http://localhost:8080/login"; // URL web của sinh viên
+
+private final String BASE_URL =
+        System.getProperty(
+            "baseUrl",
+            "http://localhost:8080/sof309-assignment-1.0-SNAPSHOT/xacthuc"
+        );
 
     @BeforeEach
     public void setUp() {
-        ChromeOptions options = new ChromeOptions();
-        // Kiểm tra nếu đang chạy trên CI/CD GitHub Actions thì tự bật Headless
-        if (Boolean.parseBoolean(System.getenv("CI"))) {
-            options.addArguments("--headless=new");
-            options.addArguments("--no-sandbox");
-            options.addArguments("--disable-dev-shm-usage");
+
+        if (BASE_URL == null || BASE_URL.isBlank()) {
+            throw new IllegalStateException(
+                "Chưa cấu hình baseUrl!"
+            );
         }
-        
+
+        ChromeOptions options = new ChromeOptions();
+
         driver = new ChromeDriver(options);
-        driver.manage().timeouts().implicitlyWait(Duration.ofSeconds(5));
+
         driver.manage().window().maximize();
+
         loginPage = new LoginPage(driver);
     }
 
-    @AfterEach
-    public void tearDown() {
-        if (driver != null) {
-            driver.quit();
-        }
+@AfterEach
+public void tearDown() {
+    // Tạm thời không đóng Chrome để kiểm tra
+}
+
+    @Test
+    @DisplayName("Kiểm tra hiển thị trang đăng nhập")
+    public void testLoginPageDisplay() {
+
+        driver.get(BASE_URL);
+
+        assertEquals(
+            "MilkteaShop POS",
+            loginPage.getTitle()
+        );
     }
 
     @Test
-    @DisplayName("Test giao diện đăng nhập thành công")
-    @Disabled("Bỏ comment @Disabled khi đã khởi động web ở local để chạy thật")
-    public void testLoginSuccessUI() {
+    @DisplayName("Đăng nhập thất bại khi nhập sai tài khoản")
+    public void testLoginInvalidCredentials() {
+
         driver.get(BASE_URL);
-        loginPage.login("admin", "123");
-        Assertions.assertTrue(driver.getCurrentUrl().contains("/home") || driver.getCurrentUrl().contains("/dashboard"),
-                "Sau khi đăng nhập thành công phải chuyển về trang chủ");
+
+        loginPage.login(
+            "selenium_user_not_exist_123",
+            "wrong_password_123"
+        );
+
+        String actualMessage =
+                loginPage.getErrorMessage();
+
+        assertEquals(
+            "Tên đăng nhập hoặc mật khẩu không đúng!",
+            actualMessage
+        );
     }
 }
-
