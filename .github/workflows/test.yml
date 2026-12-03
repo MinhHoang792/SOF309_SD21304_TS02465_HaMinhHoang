@@ -34,6 +34,13 @@ jobs:
       # 4. Build file WAR
       - name: Build WAR
         run: mvn clean package -DskipTests
+        
+      - name: Check JSP in WAR
+        run: |
+          echo "===== CHECK JSP FILE IN WAR ====="
+
+          unzip -l target/sof309-assignment-1.0-SNAPSHOT.war |
+          grep -iE 'dangnhap.jsp|WEB-INF/views' || true
 
       # 5. Kiểm tra file WAR
       - name: Check WAR File
