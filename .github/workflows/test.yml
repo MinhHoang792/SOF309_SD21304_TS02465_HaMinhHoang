@@ -43,9 +43,24 @@ jobs:
             /var/lib/tomcat10/webapps/
 
       # Khởi động Tomcat
+
       - name: Start Tomcat
         run: |
+          JAVA_HOME="${JAVA_HOME:-$(dirname $(dirname $(readlink -f $(which java))))}"
+
+          echo "JAVA_HOME=$JAVA_HOME"
+
+          sudo mkdir -p /etc/systemd/system/tomcat10.service.d
+
+          sudo tee /etc/systemd/system/tomcat10.service.d/override.conf <<EOF
+          [Service]
+          Environment="JAVA_HOME=$JAVA_HOME"
+          EOF
+
+          sudo systemctl daemon-reload
           sudo systemctl restart tomcat10
+
+          sudo systemctl status tomcat10 --no-pager
 
       # Chờ ứng dụng khởi động
       - name: Wait for Application
