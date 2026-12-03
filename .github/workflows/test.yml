@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Lấy mã nguồn
+      # 1. Lấy source code
       - name: Checkout Code
         uses: actions/checkout@v4
 
@@ -25,8 +25,8 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      # 3. Kiểm tra Java và Maven
-      - name: Show Java Version
+      # 3. Kiểm tra môi trường
+      - name: Show Java and Maven Version
         run: |
           java -version
           mvn -version
@@ -38,30 +38,23 @@ jobs:
       # 5. Kiểm tra file WAR
       - name: Check WAR File
         run: |
+          echo "===== TARGET DIRECTORY ====="
           ls -lh target/
+
           test -f target/sof309-assignment-1.0-SNAPSHOT.war
+
+          echo "WAR file found!"
 
       # 6. Cài Tomcat 10.1
       - name: Install Tomcat 10.1
         run: |
           sudo apt-get update
-          sudo apt-get install -y tomcat10
+          sudo apt-get install -y tomcat10 curl
 
-      # 7. Deploy ứng dụng
-      - name: Deploy Application
-        run: |
-          sudo systemctl stop tomcat10 || true
+          echo "===== TOMCAT VERSION ====="
+          dpkg -s tomcat10 | grep Version
 
-          sudo rm -rf /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT
-          sudo rm -f /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
-
-          sudo cp target/sof309-assignment-1.0-SNAPSHOT.war \
-            /var/lib/tomcat10/webapps/
-
-          sudo chown tomcat:tomcat \
-            /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
-
-      # 8. Cấu hình Java cho Tomcat 10.1
+      # 7. Cấu hình JAVA_HOME cho Tomcat
       - name: Configure Tomcat JAVA_HOME
         run: |
           JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(which java)")")")}"
@@ -77,13 +70,30 @@ jobs:
 
           sudo systemctl daemon-reload
 
+      # 8. Deploy WAR vào Tomcat
+      - name: Deploy Application
+        run: |
+          sudo systemctl stop tomcat10 || true
+
+          sudo rm -rf /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT
+
+          sudo rm -f /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
+
+          sudo cp target/sof309-assignment-1.0-SNAPSHOT.war \
+            /var/lib/tomcat10/webapps/
+
+          sudo chown tomcat:tomcat \
+            /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
+
+          echo "WAR deployed!"
+
       # 9. Khởi động Tomcat
       - name: Start Tomcat 10.1
         run: |
           sudo systemctl restart tomcat10
           sudo systemctl status tomcat10 --no-pager
 
-      # 10. Chờ Tomcat khởi động
+      # 10. Chờ Tomcat sẵn sàng
       - name: Wait for Tomcat
         run: |
           READY=false
@@ -91,7 +101,7 @@ jobs:
           for i in {1..60}; do
             if curl -sS http://localhost:8080/ -o /dev/null; then
               READY=true
-              echo "Tomcat 10.1 is running!"
+              echo "Tomcat is responding!"
               break
             fi
 
@@ -105,54 +115,80 @@ jobs:
             exit 1
           fi
 
-      # 11. Kiểm tra ứng dụng đã deploy
-
-      - name: Debug Application URL
+      # 11. Chờ ứng dụng deploy và kiểm tra trang đăng nhập
+      - name: Check Application Deployment
         run: |
           URL="http://localhost:8080/sof309-assignment-1.0-SNAPSHOT/xacthuc"
 
-          echo "===== TOMCAT STATUS ====="
-          sudo systemctl status tomcat10 --no-pager || true
+          READY=false
 
-          echo "===== DEPLOYED APPLICATION ====="
-          ls -la /var/lib/tomcat10/webapps/
+          for i in {1..60}; do
+            STATUS=$(curl -sS -L \
+              -o /tmp/login-page.html \
+              -w "%{http_code}" \
+              "$URL" || true)
 
-          echo "===== CHECK LOGIN URL ====="
-          STATUS=$(curl -sS -L \
-            -o /tmp/login-page.html \
-            -w "%{http_code}" \
-            "$URL")
+            echo "Attempt $i - HTTP STATUS: $STATUS"
 
-          echo "HTTP STATUS: $STATUS"
+            if [ "$STATUS" = "200" ]; then
+              READY=true
+              break
+            fi
+
+            sleep 2
+          done
+
           echo "===== FINAL URL ====="
           curl -sS -L -o /dev/null \
-            -w "%{url_effective}\n" "$URL"
+            -w "%{url_effective}\n" "$URL" || true
 
-          echo "===== PAGE CONTENT ====="
+          echo "===== HTTP STATUS ====="
+          echo "$STATUS"
+
+          echo "===== LOGIN PAGE CONTENT ====="
           head -c 5000 /tmp/login-page.html || true
 
           echo ""
-          echo "===== TOMCAT ERROR LOG ====="
-          sudo journalctl -u tomcat10 --no-pager -n 100
 
-          echo "===== CATALINA LOG ====="
-          sudo tail -n 100 /var/log/tomcat10/catalina.out || true
+          if [ "$READY" != "true" ]; then
+            echo "Application did not return HTTP 200!"
 
+            echo "===== TOMCAT LOG ====="
+            sudo journalctl -u tomcat10 --no-pager -n 150 || true
+
+            sudo tail -n 150 /var/log/tomcat10/catalina.out || true
+
+            exit 1
+          fi
+
+      # 12. Chạy Selenium Tests
       - name: Run Selenium Tests
-        run: mvn test
-      # 13. Hiển thị log Tomcat nếu có lỗi
+        run: |
+          echo "===== RUN LOGIN TEST AND CRUD TEST ====="
+
+          mvn test
+
+      # 13. Hiển thị log nếu thất bại
       - name: Show Tomcat Logs on Failure
         if: failure()
         run: |
-          sudo journalctl -u tomcat10 --no-pager -n 150
-          sudo tail -n 150 /var/log/tomcat10/catalina.out || true
+          echo "===== TOMCAT STATUS ====="
+          sudo systemctl status tomcat10 --no-pager || true
 
-      # 14. Upload báo cáo kiểm thử
+          echo "===== TOMCAT JOURNAL ====="
+          sudo journalctl -u tomcat10 --no-pager -n 200 || true
+
+          echo "===== CATALINA LOG ====="
+          sudo tail -n 200 /var/log/tomcat10/catalina.out || true
+
+          echo "===== DEPLOYED WEBAPPS ====="
+          ls -lah /var/lib/tomcat10/webapps/ || true
+
+      # 14. Lưu báo cáo kiểm thử
       - name: Upload Test Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: selenium-test-reports
-          path: |
-            target/surefire-reports/
+          path: target/surefire-reports/
           if-no-files-found: warn
