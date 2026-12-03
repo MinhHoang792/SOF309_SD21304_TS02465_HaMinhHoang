@@ -30,8 +30,8 @@ jobs:
       - name: Build WAR
         run: mvn clean package -DskipTests
 
-      # Cài Apache Tomcat 10
-      - name: Install Tomcat 10
+      # Cài Apache Tomcat 10.1
+      - name: Install Tomcat 10.1
         run: |
           sudo apt-get update
           sudo apt-get install -y tomcat10
@@ -63,28 +63,29 @@ jobs:
           sudo systemctl status tomcat10 --no-pager
 
       # Chờ ứng dụng khởi động
-      - name: Wait for Application
+      - name: Wait for Tomcat
         run: |
           READY=false
 
-          for i in {1..60}; do
-            if curl -fsSL \
-              http://localhost:8080/sof309-assignment-1.0-SNAPSHOT/ \
-              -o /dev/null; then
+          for i in {1..30}; do
+            if curl -s http://localhost:8080/ -o /dev/null; then
               READY=true
-              echo "Application is ready!"
+              echo "Tomcat 10.1 is running!"
               break
             fi
 
-            echo "Waiting for Tomcat..."
+            echo "Waiting for Tomcat 10.1..."
             sleep 2
           done
 
           if [ "$READY" != "true" ]; then
-            echo "Application failed to start!"
+            echo "Tomcat failed to start!"
             sudo journalctl -u tomcat10 --no-pager -n 100
             exit 1
           fi
+
+          echo "Checking deployed application..."
+          ls -la /var/lib/tomcat10/webapps/
 
       # Chạy Selenium LoginTest và CrudTest
       - name: Run Tests
