@@ -43,11 +43,17 @@ public class SanPhamDAO implements GiaoDienChung<SanPham, Integer> {
         return sp;
     }
 
-    @Override
-    public int xoa(Integer ma) {
-        return KetNoiCSDL.thucThiCapNhat("DELETE FROM PRODUCT WHERE ProductID=?", ma);
-    }
+@Override
+public int xoa(Integer ma) {
+    int ketQua = KetNoiCSDL.thucThiCapNhat(
+        "DELETE FROM PRODUCT WHERE ProductID=?", ma
+    );
 
+    System.out.println("Mã sản phẩm cần xóa: " + ma);
+    System.out.println("Số dòng đã xóa: " + ketQua);
+
+    return ketQua;
+}
     @Override
     public List<SanPham> layTatCa() {
         return layTheoCauSQL("SELECT * FROM PRODUCT ORDER BY CategoryID, ProductID");
