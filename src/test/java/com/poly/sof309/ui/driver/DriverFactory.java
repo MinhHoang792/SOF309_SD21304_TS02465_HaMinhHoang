@@ -20,32 +20,42 @@ public class DriverFactory {
 
         if (currentDriver != null) {
             try {
-                // Kiểm tra Chrome session còn hoạt động
                 currentDriver.getWindowHandles();
                 return currentDriver;
 
             } catch (WebDriverException e) {
-                // Phiên cũ không còn hoạt động
                 driver.remove();
 
                 try {
                     currentDriver.quit();
                 } catch (WebDriverException ignored) {
-                    // Phiên đã đóng, không cần xử lý thêm
+                    // Phiên đã đóng
                 }
             }
         }
 
         ChromeOptions options = new ChromeOptions();
 
-        options.addArguments("--disable-gpu");
-        options.addArguments("--start-maximized");
+        boolean isCI = "true".equalsIgnoreCase(
+                System.getenv("CI")
+        );
 
-        // Giữ cửa sổ Chrome sau khi WebDriver kết thúc
-        options.setExperimentalOption("detach", true);
+        options.addArguments("--disable-gpu");
+
+        if (isCI) {
+            // Cấu hình Chrome cho GitHub Actions (Linux)
+            options.addArguments("--headless=new");
+            options.addArguments("--no-sandbox");
+            options.addArguments("--disable-dev-shm-usage");
+            options.addArguments("--window-size=1920,1080");
+
+        } else {
+            // Cấu hình Chrome chạy trên máy Windows
+            options.addArguments("--start-maximized");
+            options.setExperimentalOption("detach", true);
+        }
 
         WebDriver newDriver = new ChromeDriver(options);
-
         driver.set(newDriver);
 
         return newDriver;
@@ -54,14 +64,11 @@ public class DriverFactory {
     public static synchronized void quitDriver() {
 
         WebDriver currentDriver = driver.get();
-
-        // Xóa tham chiếu trước khi đóng
         driver.remove();
 
         if (currentDriver != null) {
             try {
                 currentDriver.quit();
-
             } catch (WebDriverException e) {
                 System.out.println(
                         "Chrome đã đóng hoặc mất kết nối."
