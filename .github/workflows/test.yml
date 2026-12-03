@@ -13,9 +13,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Lấy mã nguồn
       - name: Checkout Code
         uses: actions/checkout@v4
 
+      # 2. Cài Java 21
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -23,30 +25,46 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # 3. Kiểm tra Java và Maven
       - name: Show Java Version
-        run: java -version
+        run: |
+          java -version
+          mvn -version
 
-      # Build file WAR, chưa chạy test
+      # 4. Build file WAR
       - name: Build WAR
         run: mvn clean package -DskipTests
 
-      # Cài Apache Tomcat 10.1
+      # 5. Kiểm tra file WAR
+      - name: Check WAR File
+        run: |
+          ls -lh target/
+          test -f target/sof309-assignment-1.0-SNAPSHOT.war
+
+      # 6. Cài Tomcat 10.1
       - name: Install Tomcat 10.1
         run: |
           sudo apt-get update
           sudo apt-get install -y tomcat10
 
-      # Deploy ứng dụng vào Tomcat
+      # 7. Deploy ứng dụng
       - name: Deploy Application
         run: |
+          sudo systemctl stop tomcat10 || true
+
+          sudo rm -rf /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT
+          sudo rm -f /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
+
           sudo cp target/sof309-assignment-1.0-SNAPSHOT.war \
             /var/lib/tomcat10/webapps/
 
-      # Khởi động Tomcat
+          sudo chown tomcat:tomcat \
+            /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
 
-      - name: Start Tomcat
+      # 8. Cấu hình Java cho Tomcat 10.1
+      - name: Configure Tomcat JAVA_HOME
         run: |
-          JAVA_HOME="${JAVA_HOME:-$(dirname $(dirname $(readlink -f $(which java))))}"
+          JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(which java)")")")}"
 
           echo "JAVA_HOME=$JAVA_HOME"
 
@@ -58,23 +76,26 @@ jobs:
           EOF
 
           sudo systemctl daemon-reload
-          sudo systemctl restart tomcat10
 
+      # 9. Khởi động Tomcat
+      - name: Start Tomcat 10.1
+        run: |
+          sudo systemctl restart tomcat10
           sudo systemctl status tomcat10 --no-pager
 
-      # Chờ ứng dụng khởi động
+      # 10. Chờ Tomcat khởi động
       - name: Wait for Tomcat
         run: |
           READY=false
 
-          for i in {1..30}; do
-            if curl -s http://localhost:8080/ -o /dev/null; then
+          for i in {1..60}; do
+            if curl -sS http://localhost:8080/ -o /dev/null; then
               READY=true
               echo "Tomcat 10.1 is running!"
               break
             fi
 
-            echo "Waiting for Tomcat 10.1..."
+            echo "Waiting for Tomcat..."
             sleep 2
           done
 
@@ -84,18 +105,37 @@ jobs:
             exit 1
           fi
 
-          echo "Checking deployed application..."
+      # 11. Kiểm tra ứng dụng đã deploy
+      - name: Debug Application URL
+        run: |
+          echo "Checking deployed files..."
           ls -la /var/lib/tomcat10/webapps/
 
-      # Chạy Selenium LoginTest và CrudTest
-      - name: Run Tests
-        run: mvn test
+          echo "Checking login URL..."
+          curl -sS -L -o /tmp/login-page.html \
+            -w "HTTP Status: %{http_code}\nFinal URL: %{url_effective}\n" \
+            http://localhost:8080/sof309-assignment-1.0-SNAPSHOT/xacthuc
 
-      # Lưu báo cáo kiểm thử
+          echo "Checking response content..."
+          head -c 2000 /tmp/login-page.html || true
+
+      # 12. Chạy Selenium Test
+      - name: Run Selenium Tests
+        run: mvn clean test
+
+      # 13. Hiển thị log Tomcat nếu có lỗi
+      - name: Show Tomcat Logs on Failure
+        if: failure()
+        run: |
+          sudo journalctl -u tomcat10 --no-pager -n 150
+          sudo tail -n 150 /var/log/tomcat10/catalina.out || true
+
+      # 14. Upload báo cáo kiểm thử
       - name: Upload Test Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports
-          path: target/surefire-reports/
+          name: selenium-test-reports
+          path: |
+            target/surefire-reports/
           if-no-files-found: warn
