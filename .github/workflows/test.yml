@@ -26,9 +26,56 @@ jobs:
       - name: Show Java Version
         run: java -version
 
-      - name: Run Tests
-        run: mvn clean test
+      # Build file WAR, chưa chạy test
+      - name: Build WAR
+        run: mvn clean package -DskipTests
 
+      # Cài Apache Tomcat 10
+      - name: Install Tomcat 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tomcat10
+
+      # Deploy ứng dụng vào Tomcat
+      - name: Deploy Application
+        run: |
+          sudo cp target/sof309-assignment-1.0-SNAPSHOT.war \
+            /var/lib/tomcat10/webapps/
+
+      # Khởi động Tomcat
+      - name: Start Tomcat
+        run: |
+          sudo systemctl restart tomcat10
+
+      # Chờ ứng dụng khởi động
+      - name: Wait for Application
+        run: |
+          READY=false
+
+          for i in {1..60}; do
+            if curl -fsSL \
+              http://localhost:8080/sof309-assignment-1.0-SNAPSHOT/ \
+              -o /dev/null; then
+              READY=true
+              echo "Application is ready!"
+              break
+            fi
+
+            echo "Waiting for Tomcat..."
+            sleep 2
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "Application failed to start!"
+            sudo journalctl -u tomcat10 --no-pager -n 100
+            exit 1
+          fi
+
+      # Chạy Selenium LoginTest và CrudTest
+      - name: Run Tests
+        run: mvn test
+
+      # Lưu báo cáo kiểm thử
       - name: Upload Test Report
         if: always()
         uses: actions/upload-artifact@v4
