@@ -52,7 +52,6 @@ public class DriverFactory {
         } else {
             // Cấu hình Chrome chạy trên máy Windows
             options.addArguments("--start-maximized");
-            options.setExperimentalOption("detach", true);
         }
 
         WebDriver newDriver = new ChromeDriver(options);
