@@ -12,12 +12,22 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_PID: Express
+          MSSQL_SA_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+        ports:
+          - 1433:1433
+
     steps:
-      # 1. Lấy source code
+      # 1. Checkout source code
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      # 2. Cài Java 21
+      # 2. Setup Java
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -25,65 +35,108 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      # 3. Kiểm tra môi trường
+      # 3. Check Java and Maven
       - name: Show Java and Maven Version
         run: |
           java -version
           mvn -version
 
-      # 4. Build file WAR
+      # 4. Wait for SQL Server
+      - name: Wait for SQL Server
+        env:
+          DB_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+        run: |
+          SQL_CONTAINER="${{ job.services.sqlserver.id }}"
+          READY=false
+
+          for i in {1..60}; do
+            if docker exec "$SQL_CONTAINER" \
+              /opt/mssql-tools18/bin/sqlcmd \
+              -S localhost -U sa -P "$DB_PASSWORD" -C \
+              -Q "SELECT 1" >/dev/null 2>&1; then
+              READY=true
+              echo "SQL Server is ready!"
+              break
+            fi
+
+            echo "Waiting for SQL Server..."
+            sleep 5
+          done
+
+          if [ "$READY" != "true" ]; then
+            echo "SQL Server failed to start!"
+            docker logs "$SQL_CONTAINER"
+            exit 1
+          fi
+
+      # 5. Initialize database
+      - name: Initialize MilkteaShop Database
+        env:
+          DB_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
+        run: |
+          SQL_CONTAINER="${{ job.services.sqlserver.id }}"
+
+          echo "===== IMPORT DATABASE ====="
+
+          docker exec -i "$SQL_CONTAINER" \
+            /opt/mssql-tools18/bin/sqlcmd \
+            -S localhost -U sa -P "$DB_PASSWORD" -C \
+            < database/MilkteaShop.sql
+
+          echo "Database initialization completed!"
+
+      # 6. Build WAR
       - name: Build WAR
         run: mvn clean package -DskipTests
-        
+
+      # 7. Check JSP in WAR
       - name: Check JSP in WAR
         run: |
           echo "===== CHECK JSP FILE IN WAR ====="
-
           unzip -l target/sof309-assignment-1.0-SNAPSHOT.war |
           grep -iE 'dangnhap.jsp|WEB-INF/views' || true
 
-      # 5. Kiểm tra file WAR
+      # 8. Check WAR file
       - name: Check WAR File
         run: |
           echo "===== TARGET DIRECTORY ====="
           ls -lh target/
-
           test -f target/sof309-assignment-1.0-SNAPSHOT.war
-
           echo "WAR file found!"
 
-      # 6. Cài Tomcat 10.1
+      # 9. Install Tomcat
       - name: Install Tomcat 10.1
         run: |
           sudo apt-get update
           sudo apt-get install -y tomcat10 curl
-
           echo "===== TOMCAT VERSION ====="
           dpkg -s tomcat10 | grep Version
 
-      # 7. Cấu hình JAVA_HOME cho Tomcat
-      - name: Configure Tomcat JAVA_HOME
+      # 10. Configure Tomcat Environment
+      - name: Configure Tomcat Environment
+        env:
+          DB_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
         run: |
           JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(which java)")")")}"
-
-          echo "JAVA_HOME=$JAVA_HOME"
 
           sudo mkdir -p /etc/systemd/system/tomcat10.service.d
 
           sudo tee /etc/systemd/system/tomcat10.service.d/override.conf <<EOF
           [Service]
           Environment="JAVA_HOME=$JAVA_HOME"
+          Environment="DB_URL=jdbc:sqlserver://localhost:1433;databaseName=MilkteaShop;encrypt=false"
+          Environment="DB_USERNAME=sa"
+          Environment="DB_PASSWORD=$DB_PASSWORD"
           EOF
 
           sudo systemctl daemon-reload
 
-      # 8. Deploy WAR vào Tomcat
+      # 11. Deploy application
       - name: Deploy Application
         run: |
           sudo systemctl stop tomcat10 || true
 
           sudo rm -rf /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT
-
           sudo rm -f /var/lib/tomcat10/webapps/sof309-assignment-1.0-SNAPSHOT.war
 
           sudo cp target/sof309-assignment-1.0-SNAPSHOT.war \
@@ -94,13 +147,13 @@ jobs:
 
           echo "WAR deployed!"
 
-      # 9. Khởi động Tomcat
+      # 12. Start Tomcat
       - name: Start Tomcat 10.1
         run: |
           sudo systemctl restart tomcat10
           sudo systemctl status tomcat10 --no-pager
 
-      # 10. Chờ Tomcat sẵn sàng
+      # 13. Wait for Tomcat
       - name: Wait for Tomcat
         run: |
           READY=false
@@ -122,18 +175,15 @@ jobs:
             exit 1
           fi
 
-      # 11. Chờ ứng dụng deploy và kiểm tra trang đăng nhập
+      # 14. Check application deployment
       - name: Check Application Deployment
         run: |
           URL="http://localhost:8080/sof309-assignment-1.0-SNAPSHOT/xacthuc"
-
           READY=false
 
           for i in {1..60}; do
-            STATUS=$(curl -sS -L \
-              -o /tmp/login-page.html \
-              -w "%{http_code}" \
-              "$URL" || true)
+            STATUS=$(curl -sS -L -o /tmp/login-page.html \
+              -w "%{http_code}" "$URL" || true)
 
             echo "Attempt $i - HTTP STATUS: $STATUS"
 
@@ -146,37 +196,33 @@ jobs:
           done
 
           echo "===== FINAL URL ====="
-          curl -sS -L -o /dev/null \
-            -w "%{url_effective}\n" "$URL" || true
+          curl -sS -L -o /dev/null -w "%{url_effective}\n" "$URL" || true
 
           echo "===== HTTP STATUS ====="
           echo "$STATUS"
 
           echo "===== LOGIN PAGE CONTENT ====="
           head -c 5000 /tmp/login-page.html || true
-
           echo ""
 
           if [ "$READY" != "true" ]; then
             echo "Application did not return HTTP 200!"
-
-            echo "===== TOMCAT LOG ====="
-            sudo journalctl -u tomcat10 --no-pager -n 150 || true
-
-            sudo tail -n 150 /var/log/tomcat10/catalina.out || true
-
             exit 1
           fi
 
-      # 12. Chạy Selenium Tests
+      # 15. Run Selenium tests
       - name: Run Selenium Tests
+        env:
+          CI: true
+          DB_URL: jdbc:sqlserver://localhost:1433;databaseName=MilkteaShop;encrypt=false
+          DB_USERNAME: sa
+          DB_PASSWORD: ${{ secrets.MSSQL_SA_PASSWORD }}
         run: |
           echo "===== RUN LOGIN TEST AND CRUD TEST ====="
-
           mvn test
 
-      # 13. Hiển thị log nếu thất bại
-      - name: Show Tomcat Logs on Failure
+      # 16. Show logs on failure
+      - name: Show Logs on Failure
         if: failure()
         run: |
           echo "===== TOMCAT STATUS ====="
@@ -191,7 +237,10 @@ jobs:
           echo "===== DEPLOYED WEBAPPS ====="
           ls -lah /var/lib/tomcat10/webapps/ || true
 
-      # 14. Lưu báo cáo kiểm thử
+          echo "===== SQL SERVER LOG ====="
+          docker logs "${{ job.services.sqlserver.id }}" || true
+
+      # 17. Upload test reports
       - name: Upload Test Report
         if: always()
         uses: actions/upload-artifact@v4

@@ -8,9 +8,20 @@ import java.sql.*;
 public class KetNoiCSDL {
 
     // ── Thông tin kết nối ──────────────────────────────────────
-    private static final String URL      = "jdbc:sqlserver://localhost:1433;databaseName=MilkteaShop;encrypt=false";
-    private static final String TAI_KHOAN = "sa";
-    private static final String MAT_KHAU  = "12345"; // đổi theo máy của bạn
+private static final String URL = System.getenv().getOrDefault(
+    "DB_URL",
+    "jdbc:sqlserver://localhost:1433;databaseName=MilkteaShop;encrypt=false"
+);
+
+private static final String TAI_KHOAN = System.getenv().getOrDefault(
+    "DB_USERNAME",
+    "sa"
+);
+
+private static final String MAT_KHAU = System.getenv().getOrDefault(
+    "DB_PASSWORD",
+    "12345"
+);
 
     // Nạp driver khi class được load
     static {
