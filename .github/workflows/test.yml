@@ -248,3 +248,12 @@ jobs:
           name: selenium-test-reports
           path: target/surefire-reports/
           if-no-files-found: warn
+          
+      # 18. Upload failure screenshots
+      - name: Upload Failure Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-failure-screenshots
+          path: screenshots/
+          if-no-files-found: warn
